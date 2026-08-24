@@ -15,7 +15,7 @@ The database consists of 6 tables, structured around a central `training_runs` t
 | `experiments` | Top-level grouping for related model work (e.g., "Customer Churn Prediction") |
 | `datasets` | Version-tracked data used for training, enabling comparison across dataset versions |
 | `models` | A named model tied to a parent experiment, with its algorithm type |
-| `training_runs` | A single execution/attempt of training a model — the central table linking everything together |
+| `training_runs` | A single execution/attempt of training a model — the central table linking everything together, including status and failure details |
 | `hyperparameters` | Key-value pairs logged per run, since different algorithms require different parameters |
 | `metrics` | Evaluation results (accuracy, precision, recall) logged per run |
 
@@ -32,6 +32,23 @@ A common alternative design would store hyperparameters as a single JSON column 
 2. **This matches real-world MLOps platforms.** Tools like MLflow track hyperparameters as individual rows (run_id, key, value) rather than as a blob, precisely so they can be queried, filtered, and compared across runs directly in SQL.
 
 Keeping hyperparameters normalized means queries like *"show me every hyperparameter used across all random forest runs"* are simple JOINs — no JSON parsing required.
+
+
+## Design Decision: Tracking Failures with `status` and `error_message`
+
+[#design-decision-tracking-failures](#design-decision-tracking-failures)
+
+Every `training_runs` row includes a `status` field (`running`, `completed`, `failed`) and an `error_message` column (nullable `TEXT`). This mirrors how real-world MLOps pipelines handle failure — a run that doesn't succeed still gets logged, not discarded, so the failure itself becomes queryable data.
+
+`error_message` is `TEXT` rather than a fixed-length field because failure causes (out-of-memory errors, timeouts, schema mismatches) vary widely in length and detail, and it's `NULL` by default so successful runs aren't cluttered with an unused field. Capturing *why* a run failed — not just *that* it failed — means the next step can be decided from the data itself instead of re-running blind.
+
+**What a failed run looks like in this schema:**
+- `status = 'failed'`
+- `error_message` populated with the failure reason
+- Downstream `metrics` rows are typically absent, since the run never completed
+
+**Typical next steps in a real pipeline:** check `error_message` to identify the failure type, determine if it's a data issue, code issue, or infra issue, then retry, roll back to the last successful run, or fix and re-run.
+
 
 ## Sample Queries Highlight
 
@@ -59,6 +76,7 @@ WHERE mt.metric_name = 'accuracy'
 ```
 Uses a correlated subquery to find the top-accuracy run within each experiment — useful for quickly identifying which model to promote to production.
 
+
 **Failed run tracking**
 ```sql
 SELECT 
@@ -73,9 +91,11 @@ WHERE tr.status = 'failed';
 ```
 Training pipelines fail regularly in real ML environments — bad data, memory errors, hyperparameters that don't converge. Tracking failed runs alongside successful ones means gaps in the pipeline get caught instead of going unnoticed.
 
+
 ## ER Diagram
 
 ![ER Diagram](er_diagram.png)
+
 
 ## How to Run This Project
 
