@@ -36,7 +36,6 @@ Keeping hyperparameters normalized means queries like *"show me every hyperparam
 
 ## Design Decision: Tracking Failures with `status` and `error_message`
 
-[#design-decision-tracking-failures](#design-decision-tracking-failures)
 
 Every `training_runs` row includes a `status` field (`running`, `completed`, `failed`) and an `error_message` column (nullable `TEXT`). This mirrors how real-world MLOps pipelines handle failure — a run that doesn't succeed still gets logged, not discarded, so the failure itself becomes queryable data.
 
